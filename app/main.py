@@ -4,6 +4,8 @@ from app.database.connection import engine
 from app.services.llm_service import get_llm
 from app.database.schema_loader import SchemaLoader
 from app.services.sql_generator import SQLGenerator
+from app.services.sql_validator import SQLValidator
+from app.services.sql_executer import SQLExecutor
 from app.models.request import SQLRequest
 
 
@@ -85,30 +87,115 @@ def get_schema_text(self):
     return schema
 
 
-@app.get("/schema")
-def schema():
+# @app.get("/schema")
+# def schema():
 
-    loader = SchemaLoader()
+#     loader = SchemaLoader()
 
-    return {
-        "schema": loader.get_schema_text()
-    }
+#     return {
+#         "schema": loader.get_schema_text()
+#     }
 
+def clean_sql(sql: str):
+
+    sql = sql.replace("```sql", "")
+    sql = sql.replace("```", "")
+
+    return sql.strip()
 
 
 @app.post("/generate-sql")
 def generate_sql(request: SQLRequest):
 
+    retriever = SchemaRetriever()
     loader = SchemaLoader()
-    schema = loader.get_schema_text()
-
     generator = SQLGenerator()
+    validator = SQLValidator()
+    executor = SQLExecutor()
+
+    table_names = retriever.retrieve(request.question)
+
+    schema = loader.get_schema_for_tables(table_names)
 
     sql = generator.generate(
-        schema=schema,
         question=request.question,
+        schema=schema,
+    )
+
+    sql = clean_sql(sql)
+
+    validator.validate(sql)
+
+    results = executor.execute(sql)
+
+    return {
+        "tables": table_names,
+        "sql": sql,
+        "results": results,
+    }
+
+from app.indexing.schema_extractor import SchemaExtractor
+
+
+@app.get("/schema")
+def schema():
+
+    extractor = SchemaExtractor()
+
+    return extractor.extract()
+
+
+from app.services.embedding_service import EmbeddingService
+
+
+@app.get("/embedding-test")
+def embedding_test():
+
+    embedding = EmbeddingService()
+
+    vector = embedding.embed_text(
+        "Table: tbl_user_master"
     )
 
     return {
-        "sql": sql
+        "dimensions": len(vector),
+        "first_10_values": vector[:10]
     }
+
+def list_indexes(self):
+
+    if self.client is None:
+        return []
+
+    return [
+        index.name
+        for index in self.client.list_indexes()
+    ]
+
+
+from app.indexing.azure_search_indexer import AzureSearchIndexer
+
+
+@app.get("/search-indexes")
+def search_indexes():
+
+    indexer = AzureSearchIndexer()
+
+    return indexer.list_indexes()
+
+
+@app.post("/create-search-index")
+def create_search_index():
+    AzureSearchIndexer().create_index()
+    return {"message": "Index created successfully"}
+
+
+from app.services.schema_retriever import SchemaRetriever
+
+
+@app.get("/retrieve-schema")
+def retrieve_schema(question: str):
+
+    retriever = SchemaRetriever()
+
+    return retriever.retrieve(question)

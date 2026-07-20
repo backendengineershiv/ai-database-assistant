@@ -8,27 +8,50 @@ class SchemaLoader:
     def __init__(self):
         self.inspector = inspect(engine)
 
-    def get_tables(self):
-        return self.inspector.get_table_names()
+    def get_schema_for_tables(self, tables: list[str]) -> str:
 
-    def get_columns(self, table_name):
-        return self.inspector.get_columns(table_name)
-
-    def get_schema_text(self):
-        schema = ""
-
-        tables = self.inspector.get_table_names()
+        schema = []
 
         for table in tables:
-            schema += f"Table: {table}\n"
 
             columns = self.inspector.get_columns(table)
+            pk = self.inspector.get_pk_constraint(table)
+            fks = self.inspector.get_foreign_keys(table)
 
-            schema += "Columns:\n"
+            column_text = "\n".join(
+                column["name"]
+                for column in columns
+            )
 
-            for column in columns:
-                schema += f"- {column['name']} ({column['type']})\n"
+            pk_text = (
+                "\n".join(pk.get("constrained_columns", []))
+                or "None"
+            )
 
-            schema += "\n"
+            if fks:
+                fk_text = "\n".join(
+                    f"{','.join(fk['constrained_columns'])}"
+                    f" -> "
+                    f"{fk['referred_table']}."
+                    f"{','.join(fk['referred_columns'])}"
+                    for fk in fks
+                )
+            else:
+                fk_text = "None"
 
-        return schema
+            schema.append(
+                f"""
+Table: {table}
+
+Columns:
+{column_text}
+
+Primary Keys:
+{pk_text}
+
+Foreign Keys:
+{fk_text}
+"""
+            )
+
+        return "\n".join(schema)
